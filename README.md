@@ -12,6 +12,8 @@ python -m http.server 8765 --directory build/web
 
 Open <http://127.0.0.1:8765> in a browser. Do not open `index.html` directly
 with `file://`; the game loader needs to fetch its assets over HTTP.
+The game includes generated background music and sound effects; press `M` to
+mute or unmute them.
 
 ## Rebuild
 
