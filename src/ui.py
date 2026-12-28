@@ -131,7 +131,7 @@ class GameUI:
             ratio=player.hp / max(1, player.max_hp),
             fill_color=COLOR_HP_ORB,
             glow_color=COLOR_HP_GLOW,
-            label=f"{int(player.hp)}/{player.max_hp}",
+            label="∞" if player.developer_mode else f"{int(player.hp)}/{player.max_hp}",
         )
 
         self._draw_orb(
@@ -141,7 +141,7 @@ class GameUI:
             ratio=player.mana / max(1, player.max_mana),
             fill_color=COLOR_MANA_ORB,
             glow_color=COLOR_MANA_GLOW,
-            label=f"{int(player.mana)}/{player.max_mana}",
+            label="∞" if player.developer_mode else f"{int(player.mana)}/{player.max_mana}",
         )
 
         xp_w = 520
@@ -488,6 +488,43 @@ class GameUI:
                     player.inventory.equip_item(idx)
                 return True
         return False
+
+    def draw_developer_panel(
+        self,
+        surface: pygame.Surface,
+        selected_act: int,
+        enemy_multiplier: int,
+    ) -> None:
+        """Draw the opt-in developer mode level selector."""
+        pw, ph = 560, 220
+        px = (SCREEN_WIDTH - pw) // 2
+        py = (SCREEN_HEIGHT - ph) // 2
+        dim = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        dim.fill((8, 6, 12, 170))
+        surface.blit(dim, (0, 0))
+        pygame.draw.rect(surface, (25, 21, 30), (px, py, pw, ph), border_radius=8)
+        pygame.draw.rect(surface, COLOR_HUD_BORDER, (px, py, pw, ph), 2, border_radius=8)
+
+        title = self.font_lg.render("开发者模式", True, COLOR_XP_BAR)
+        surface.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, py + 18))
+        level_text = self.font_md.render(
+            f"目标幕：第 {selected_act} / 20幕",
+            True,
+            COLOR_TEXT,
+        )
+        surface.blit(level_text, (px + 24, py + 92))
+        enemy_text = self.font_md.render(
+            f"敌人数量：{enemy_multiplier}x",
+            True,
+            (120, 220, 255),
+        )
+        surface.blit(enemy_text, (px + 24, py + 128))
+        hint = self.font_sm.render(
+            "左右：±1幕  |  上下/Page：大幅调整  |  Enter：前往  |  ESC：关闭",
+            True,
+            COLOR_TEXT_DIM,
+        )
+        surface.blit(hint, (px + 24, py + 178))
 
     def draw_overlay(self, surface: pygame.Surface, title: str, subtitle: str) -> None:
         """Draw centered modal overlay for MENU, PAUSED, GAME_OVER, VICTORY."""

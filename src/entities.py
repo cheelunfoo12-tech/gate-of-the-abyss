@@ -111,6 +111,7 @@ class Player:
         self.hero_class = hero_class if hero_class in HERO_CLASSES else "Barbarian"
         self.gold = 0
         self.developer_mode = False
+        self.developer_enemy_multiplier = 1
         self.level = 1
         self.xp = 0
         self.xp_to_next = 100
@@ -195,8 +196,11 @@ class Player:
     def toggle_developer_mode(self) -> bool:
         """Toggle test cheats and equip an overpowered weapon when enabled."""
         self.developer_mode = not self.developer_mode
+        self.developer_enemy_multiplier = 2 if self.developer_mode else 1
         if self.developer_mode:
             self.gold = max(self.gold, 999_999)
+            self.hp = float(self.max_hp)
+            self.mana = float(self.max_mana)
             self.inventory.equipped["weapon"] = Item(
                 name="开发者测试巨剑",
                 slot="weapon",
@@ -240,6 +244,9 @@ class Player:
         self.dash_cooldown_timer = max(0.0, self.dash_cooldown_timer - dt)
         self.hit_flash_timer = max(0.0, self.hit_flash_timer - dt)
 
+        if self.developer_mode:
+            self.hp = float(self.max_hp)
+            self.mana = float(self.max_mana)
         self.hp = min(float(self.max_hp), self.hp + HP_REGEN_PER_SEC * dt)
         self.mana = min(float(self.max_mana), self.mana + MANA_REGEN_PER_SEC * dt)
 
@@ -279,6 +286,9 @@ class Player:
             self.wy += step_y
 
     def take_damage(self, raw_damage: int) -> int:
+        if self.developer_mode:
+            self.hp = float(self.max_hp)
+            return 0
         actual = max(1, raw_damage - self.defense // 2)
         self.hp = max(0.0, self.hp - actual)
         self.gain_rage(actual * 0.6)
@@ -309,7 +319,7 @@ class Player:
         self.slash_visual_timer = 0.16
 
     def cast_fireball(self, target_wx: float, target_wy: float) -> Optional[Projectile]:
-        if self.fireball_timer > 0.0 or self.mana < FIREBALL_COST:
+        if self.fireball_timer > 0.0 or (not self.developer_mode and self.mana < FIREBALL_COST):
             return None
         dx = target_wx - self.wx
         dy = target_wy - self.wy
@@ -320,7 +330,10 @@ class Player:
         dx /= dist
         dy /= dist
         self.facing_x, self.facing_y = dx, dy
-        self.mana -= FIREBALL_COST
+        if not self.developer_mode:
+            self.mana -= FIREBALL_COST
+        else:
+            self.mana = float(self.max_mana)
         self.fireball_timer = 0.55
         return Projectile(
             wx=self.wx,
@@ -366,9 +379,12 @@ class Player:
                 )
             ]
 
-        if self.fireball_timer > 0.0 or self.mana < 8:
+        if self.fireball_timer > 0.0 or (not self.developer_mode and self.mana < 8):
             return []
-        self.mana -= 8
+        if self.developer_mode:
+            self.mana = float(self.max_mana)
+        else:
+            self.mana -= 8
         self.fireball_timer = 0.38
         spread = 0.075
         projectiles = []
@@ -391,9 +407,12 @@ class Player:
 
     def place_trap(self, target_wx: float, target_wy: float) -> Optional[Projectile]:
         """Place a Demon Hunter trap that damages the first enemy entering its radius."""
-        if self.hero_class != "Demon Hunter" or self.trap_timer > 0.0 or self.mana < 12:
+        if self.hero_class != "Demon Hunter" or self.trap_timer > 0.0 or (not self.developer_mode and self.mana < 12):
             return None
-        self.mana -= 12
+        if self.developer_mode:
+            self.mana = float(self.max_mana)
+        else:
+            self.mana -= 12
         self.trap_timer = 4.0
         return Projectile(
             target_wx,

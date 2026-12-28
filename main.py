@@ -89,11 +89,11 @@ def find_path_step(dungeon: Dungeon, start: Tuple[float, float], target: Tuple[f
     return (step[0] + 0.5, step[1] + 0.5)
 
 
-def spawn_enemies(dungeon: Dungeon, act_number: int) -> List[Enemy]:
+def spawn_enemies(dungeon: Dungeon, act_number: int, enemy_multiplier: int = 1) -> List[Enemy]:
     """Populate non-boss rooms with enemies scaled to the current act."""
     enemies: List[Enemy] = []
     for room in dungeon.rooms[1:-1]:
-        count = random.randint(2, 4)
+        count = random.randint(2, 4) * enemy_multiplier
         for _ in range(count):
             ex = random.uniform(room.x + 1, room.x + room.w - 1)
             ey = random.uniform(room.y + 1, room.y + room.h - 1)
@@ -103,7 +103,7 @@ def spawn_enemies(dungeon: Dungeon, act_number: int) -> List[Enemy]:
     return enemies
 
 
-def spawn_wave_enemies(dungeon: Dungeon, act_number: int, wave: int) -> List[Enemy]:
+def spawn_wave_enemies(dungeon: Dungeon, act_number: int, wave: int, enemy_multiplier: int = 1) -> List[Enemy]:
     """Spawn an encounter with enemies spread around the entrance room."""
     enemies: List[Enemy] = []
     sx, sy = dungeon.spawn_pos
@@ -116,7 +116,7 @@ def spawn_wave_enemies(dungeon: Dungeon, act_number: int, wave: int) -> List[Ene
         and 1.0 <= math.hypot(tx + 0.5 - sx, ty + 0.5 - sy) <= 4.0
     ]
     random.shuffle(candidates)
-    count = 3 + wave
+    count = (3 + wave) * enemy_multiplier
     positions: List[Tuple[float, float]] = []
     for index in range(count):
         angle = math.tau * index / count
@@ -373,6 +373,8 @@ async def main() -> None:
         crit_bonus=0.04,
     )
     hired_assistants: List[dict] = []
+    developer_panel_open = False
+    developer_selected_act = 1
 
     def load_campaign_act() -> None:
         nonlocal dungeon, enemies, boss_taunted
@@ -380,11 +382,16 @@ async def main() -> None:
         player.wx, player.wy = dungeon.spawn_pos
         player.hp = float(player.max_hp)
         player.mana = float(player.max_mana)
-        enemies = spawn_enemies(dungeon, campaign.act_number) if campaign.act_number in (2, 3) else []
+        enemy_multiplier = player.developer_enemy_multiplier
+        enemies = (
+            spawn_enemies(dungeon, campaign.act_number, enemy_multiplier)
+            if campaign.act_number in (2, 3)
+            else []
+        )
         if campaign.act_number == 4:
-            enemies = spawn_wave_enemies(dungeon, campaign.act_number, 1)
+            enemies = spawn_wave_enemies(dungeon, campaign.act_number, 1, enemy_multiplier)
         elif campaign.act_number >= 5:
-            enemies = spawn_enemies(dungeon, campaign.act_number)
+            enemies = spawn_enemies(dungeon, campaign.act_number, enemy_multiplier)
             sync_boss_spawn()
         boss_taunted = False
 
@@ -454,7 +461,12 @@ async def main() -> None:
             return
         show_line(line)
         if marker[0] == "smith" and campaign.act_number == 1:
-            enemies = spawn_wave_enemies(dungeon, campaign.act_number, 1)
+            enemies = spawn_wave_enemies(
+                dungeon,
+                campaign.act_number,
+                1,
+                player.developer_enemy_multiplier,
+            )
         if marker[0].startswith("crystal_") and len(campaign.crystals_collected) == 3:
             loot_drops.append(LootDrop(player.wx, player.wy, campaign.reward_item(player.hero_class)))
         sync_boss_spawn()
@@ -610,13 +622,31 @@ async def main() -> None:
                 state = "PLAYING"
 
     def toggle_developer_tools() -> None:
+        nonlocal developer_panel_open, developer_selected_act
         enabled = player.toggle_developer_mode()
+        if enabled:
+            developer_selected_act = campaign.act_number
+            developer_panel_open = True
+        else:
+            developer_panel_open = False
         message = (
-            "开发者模式已开启：无限金币/药水，已装备最强武器"
+            "开发者模式已开启：无限生命/法力/金币/药水，敌人数量 2x"
             if enabled
             else "开发者模式已关闭"
         )
         floating_texts.append(FloatingText(player.wx, player.wy - 0.6, message, (120, 220, 255)))
+
+    def jump_to_developer_act() -> None:
+        nonlocal campaign, dungeon, enemies, story_banner, state, developer_panel_open
+        campaign = Campaign(developer_selected_act)
+        load_campaign_act()
+        projectiles.clear()
+        loot_drops.clear()
+        particles.clear()
+        hired_assistants.clear()
+        story_banner = StoryBanner(campaign.initial_line().banner, duration=6.0)
+        developer_panel_open = False
+        state = "PLAYING"
 
     running = True
     while running:
@@ -633,6 +663,21 @@ async def main() -> None:
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_F10 and state in ("PLAYING", "TOWN"):
                     toggle_developer_tools()
+                elif developer_panel_open:
+                    if event.key == pygame.K_ESCAPE:
+                        developer_panel_open = False
+                    elif event.key in (pygame.K_LEFT, pygame.K_DOWN, pygame.K_PAGEUP):
+                        developer_selected_act = max(
+                            1,
+                            developer_selected_act - (5 if event.key == pygame.K_PAGEUP else 1),
+                        )
+                    elif event.key in (pygame.K_RIGHT, pygame.K_UP, pygame.K_PAGEDOWN):
+                        developer_selected_act = min(
+                            len(ACTS),
+                            developer_selected_act + (5 if event.key == pygame.K_PAGEDOWN else 1),
+                        )
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        jump_to_developer_act()
                 elif state == "MENU":
                     if event.key == pygame.K_n:
                         menu_choice = "new"
@@ -1014,7 +1059,10 @@ async def main() -> None:
                 show_line(campaign.clear_wave())
                 if campaign.wave_active:
                     enemies = spawn_wave_enemies(
-                        dungeon, campaign.act_number, campaign.waves_cleared + 1
+                        dungeon,
+                        campaign.act_number,
+                        campaign.waves_cleared + 1,
+                        player.developer_enemy_multiplier,
                     )
                 else:
                     sync_boss_spawn()
@@ -1232,6 +1280,13 @@ async def main() -> None:
             ui.draw_overlay(screen, "YOU DIED", "Press R to Descend Again")
         elif state == "VICTORY":
             ui.draw_overlay(screen, "战役完成", "晨光重现。深处……还有别的东西在醒来。按 R 重新开始")
+
+        if developer_panel_open:
+            ui.draw_developer_panel(
+                screen,
+                developer_selected_act,
+                player.developer_enemy_multiplier,
+            )
 
         pygame.display.flip()
 
